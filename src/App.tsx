@@ -195,31 +195,17 @@ export function App() {
 
   const handleLaunchAR = () => {
     if (!activeGroup) return;
+    setIsFallbackArOpen(true);
+  };
 
-    const support = modelViewerRef.current?.getSupport();
-    if (support?.canLaunchNativeAR && glbUrl) {
-      // Call synchronously inside tap handler to preserve WebXR / Quick Look user gesture
-      modelViewerRef.current?.activateARSync().then((launched) => {
-        if (!launched) {
-          const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-          if (isMobile) {
-            setIsFallbackArOpen(true);
-          } else {
-            showToast('WebXR AR requires a mobile browser. Scan QR to open on your phone!');
-            setIsQrOpen(true);
-          }
-        }
-      });
-      return;
-    }
-
-    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    if (isMobile) {
-      setIsFallbackArOpen(true);
-    } else {
-      showToast('WebXR AR requires a mobile browser. Scan QR to open on your phone!');
-      setIsQrOpen(true);
-    }
+  const handleSwitchToWebXR = () => {
+    setIsFallbackArOpen(false);
+    modelViewerRef.current?.activateARSync().then((launched) => {
+      if (!launched) {
+        setIsFallbackArOpen(true);
+        showToast('Floor AR not available on this device — using live camera view.');
+      }
+    });
   };
 
   const handleDownloadGlb = async () => {
@@ -375,12 +361,14 @@ export function App() {
         getPayload={getHandoffPayload}
       />
 
-      {/* In-Browser Camera Overlay AR Fallback */}
+      {/* Live Camera AR Overlay */}
       {isFallbackArOpen && (
         <CameraFallbackAR
           modelGroup={activeGroup}
           dimensionsMm={dimensionsMm}
           isSecureContext={window.isSecureContext}
+          canUseWebXR={Boolean(modelViewerRef.current?.getSupport().canLaunchNativeAR && glbUrl)}
+          onSwitchToWebXR={handleSwitchToWebXR}
           onClose={() => setIsFallbackArOpen(false)}
         />
       )}
