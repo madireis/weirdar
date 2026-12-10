@@ -193,34 +193,32 @@ export function App() {
     setActiveTriangles(countTriangles(decimated));
   };
 
-  const handleLaunchAR = async () => {
+  const handleLaunchAR = () => {
     if (!activeGroup) return;
-    setIsExporting(true);
-    try {
-      // Ensure latest GLB is ready
-      if (!glbUrl) {
-        const blob = await exportToMeterScaledGlb(activeGroup, dimensionsMm);
-        setGlbUrl(URL.createObjectURL(blob));
-      }
 
-      const support = await modelViewerRef.current?.checkSupport();
-      if (support?.canLaunchNativeAR) {
-        const launched = await modelViewerRef.current?.activateAR();
-        if (launched) return;
-      }
+    const support = modelViewerRef.current?.getSupport();
+    if (support?.canLaunchNativeAR && glbUrl) {
+      // Call synchronously inside tap handler to preserve WebXR / Quick Look user gesture
+      modelViewerRef.current?.activateARSync().then((launched) => {
+        if (!launched) {
+          const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+          if (isMobile) {
+            setIsFallbackArOpen(true);
+          } else {
+            showToast('WebXR AR requires a mobile browser. Scan QR to open on your phone!');
+            setIsQrOpen(true);
+          }
+        }
+      });
+      return;
+    }
 
-      // If WebXR / Quick Look is unavailable (e.g. non-HTTPS local LAN or unsupported device),
-      // avoid launching Google Scene Viewer with a blob: URL (which immediately closes).
-      // On mobile/touch devices, open the in-browser Camera Overlay AR; on desktop, offer QR handoff.
-      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      if (isMobile) {
-        setIsFallbackArOpen(true);
-      } else {
-        showToast('WebXR AR requires a mobile browser over HTTPS. Scan QR to open on your phone!');
-        setIsQrOpen(true);
-      }
-    } finally {
-      setIsExporting(false);
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isMobile) {
+      setIsFallbackArOpen(true);
+    } else {
+      showToast('WebXR AR requires a mobile browser. Scan QR to open on your phone!');
+      setIsQrOpen(true);
     }
   };
 
