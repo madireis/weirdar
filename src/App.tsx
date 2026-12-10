@@ -6,6 +6,7 @@ import { Viewport3D } from './components/Viewport3D';
 import { CalibrationDrawer } from './components/CalibrationDrawer';
 import { ModelViewerAR, type ModelViewerARHandle } from './components/ModelViewerAR';
 import { CameraFallbackAR } from './components/CameraFallbackAR';
+import { WebXRAR } from './components/WebXRAR';
 import { QrHandoffModal } from './components/QrHandoffModal';
 import {
   applySingleColorToGroup,
@@ -41,11 +42,13 @@ export function App() {
   const [glbUrl, setGlbUrl] = useState<string | null>(null);
   const [usdzUrl, setUsdzUrl] = useState<string | null>(null);
   const [isQrOpen, setIsQrOpen] = useState(false);
+  const [isWebXROpen, setIsWebXROpen] = useState(false);
   const [isFallbackArOpen, setIsFallbackArOpen] = useState(false);
 
   const [incomingStatus, setIncomingStatus] = useState<HandoffStatus | null>(null);
 
   const modelViewerRef = useRef<ModelViewerARHandle>(null);
+  const iosQuickLookRef = useRef<HTMLAnchorElement>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -195,18 +198,42 @@ export function App() {
 
   const handleLaunchAR = () => {
     if (!activeGroup) return;
+
+    const ua = navigator.userAgent || '';
+    const isIOS =
+      /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    // On iOS Safari, launch native Apple AR Quick Look (surface-snapping 1:1 USDZ)
+    if (isIOS && usdzUrl && iosQuickLookRef.current) {
+      iosQuickLookRef.current.click();
+      return;
+    }
+
+    // On Android Chrome / WebXR devices, launch direct Three.js WebXR Hit-Test surface AR
+    if (window.isSecureContext && 'xr' in navigator) {
+      setIsWebXROpen(true);
+      return;
+    }
+
+    // Fallback to live camera overlay
     setIsFallbackArOpen(true);
   };
 
-  const handleSwitchToWebXR = () => {
-    setIsFallbackArOpen(false);
-    modelViewerRef.current?.activateARSync().then((launched) => {
-      if (!launched) {
+  const handleWebXRUnsupported = useCallback(
+    (reason: string) => {
+      setIsWebXROpen(false);
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile) {
+        showToast(`${reason} Opening camera overlay.`);
         setIsFallbackArOpen(true);
-        showToast('Floor AR not available on this device — using live camera view.');
+      } else {
+        showToast('Surface AR requires a mobile device. Scan QR to open on your phone!');
+        setIsQrOpen(true);
       }
-    });
-  };
+    },
+    [showToast]
+  );
 
   const handleDownloadGlb = async () => {
     if (!activeGroup || !info) return;
@@ -361,14 +388,38 @@ export function App() {
         getPayload={getHandoffPayload}
       />
 
-      {/* Live Camera AR Overlay */}
+      {/* Hidden iOS AR Quick Look anchor (requires <img> child for iOS Safari) */}
+      {usdzUrl && (
+        <a
+          ref={iosQuickLookRef}
+          rel="ar"
+          href={`${usdzUrl}${arScaleLocked ? '#allowsContentScaling=0' : ''}`}
+          download={`${info.name.replace(/\.[^.]+$/, '')}.usdz`}
+          className="hidden"
+        >
+          <img
+            src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+            alt=""
+          />
+        </a>
+      )}
+
+      {/* Surface-Snapping WebXR Hit-Test AR (Android Chrome) */}
+      {isWebXROpen && (
+        <WebXRAR
+          modelGroup={activeGroup}
+          dimensionsMm={dimensionsMm}
+          onUnsupported={handleWebXRUnsupported}
+          onClose={() => setIsWebXROpen(false)}
+        />
+      )}
+
+      {/* Live Camera AR Overlay Fallback */}
       {isFallbackArOpen && (
         <CameraFallbackAR
           modelGroup={activeGroup}
           dimensionsMm={dimensionsMm}
           isSecureContext={window.isSecureContext}
-          canUseWebXR={Boolean(modelViewerRef.current?.getSupport().canLaunchNativeAR && glbUrl)}
-          onSwitchToWebXR={handleSwitchToWebXR}
           onClose={() => setIsFallbackArOpen(false)}
         />
       )}
